@@ -163,10 +163,11 @@ function surecListesiCiz() {
     const x = r ? r.surecler.find(s => s.pid === pid) : null;
     return x && (!durum.canli || x.bitis <= durum.t) ? x : null;
   };
+  const anlik = anDurumu();
   const enCok = r ? Math.max(...r.surecler.map(s => s.bekleme)) : null;
 
   if (durum.surecler.length === 0) {
-    $('surecListesi').innerHTML = '<tr class="bos-satir"><td colspan="11">Henüz süreç yok. Üstten bir senaryo seç ya da aşağıdan kendi uygulamanı ekle.</td></tr>';
+    $('surecListesi').innerHTML = '<tr class="bos-satir"><td colspan="12">Henüz süreç yok. Üstten bir senaryo seç ya da aşağıdan kendi uygulamanı ekle.</td></tr>';
   } else {
     $('surecListesi').innerHTML = durum.surecler.map(s => {
       const x = satirSonuc(s.pid);
@@ -175,6 +176,7 @@ function surecListesiCiz() {
       return `
       <tr>
         <td><div class="uygulama"><span class="renk" style="background:${renk(s.pid)}"></span><span>${kacis(s.ad)}</span><span class="pid">${s.pid}</span></div></td>
+        <td>${durumEtiketi(anlik, s)}</td>
         <td><span class="tur-etiket">${TURLER[s.tur]?.ad ?? s.tur}</span></td>
         <td class="sag">${s.varis}</td><td class="sag">${s.sure}</td><td class="sag">${s.oncelik}</td>
         ${hucre(x?.ilkCalisma, true)}${hucre(x?.bitis)}${hucre(x?.yanit)}
@@ -185,10 +187,35 @@ function surecListesiCiz() {
   }
 
   $('tabloAlt').innerHTML = r && durum.surecler.length && !durum.canli ? `
-    <tr><td colspan="5">Ortalama</td><td></td><td></td>
+    <tr><td colspan="6">Ortalama</td><td></td><td></td>
       <td class="sag">${yaz(r.ortalama.yanit)}</td><td class="sag">${yaz(r.ortalama.bekleme)}</td><td class="sag">${yaz(r.ortalama.donus)}</td><td></td></tr>` : '';
   $('surecSayisi').textContent = `${durum.surecler.length} / ${EN_FAZLA_SUREC}`;
   $('sonucDurumu').textContent = r ? `Sonuçlar: ${r.yontem}` : 'Sonuç sütunları simülasyondan sonra dolar';
+}
+
+// t anında her sürecin nerede olduğu: CPU'da mı, kuyrukta kaçıncı, bitti mi?
+function anDurumu() {
+  const r = durum.sonuc;
+  if (!r) return null;
+  const t = durum.t;
+  const parca = r.gantt.find(p => p.baslangic <= t && t < p.bitis);
+  const g = r.goruntuler.filter(x => x.zaman <= t).pop();
+  return {
+    calisan: parca && parca.tur === 'surec' ? parca.pid : null,
+    kuyruk: g ? g.kuyruk : [],
+    bitis: Object.fromEntries(r.surecler.map(s => [s.pid, s.bitis])),
+  };
+}
+
+function durumEtiketi(anlik, s) {
+  if (!anlik || !(s.pid in anlik.bitis)) return '<span class="durum">–</span>';
+  const t = durum.t;
+  if (s.varis > t) return '<span class="durum gelmedi">Gelmedi</span>';
+  if (anlik.bitis[s.pid] <= t) return '<span class="durum bitti">✓ Bitti</span>';
+  if (anlik.calisan === s.pid) return '<span class="durum calisiyor">▶ Çalışıyor</span>';
+  const sira = anlik.kuyruk.indexOf(s.pid);
+  if (sira >= 0) return `<span class="durum kuyrukta">Kuyrukta · ${sira + 1}.</span>`;
+  return '<span class="durum kuyrukta">Bekliyor</span>';
 }
 
 function surecEkle(e) {
@@ -238,6 +265,7 @@ async function calistir() {
     if (!durum.canli) durum.t = zamanAraligi()[1];  // önce sonucun tamamını göster
     hataGoster('');
     $('sonuclar').hidden = false;
+    $('anAlan').hidden = false;
     hepsiniCiz();
   } catch (e) {
     hataGoster(e.message);
@@ -266,12 +294,25 @@ function hepsiniCiz() {
 
 // Zamana bağlı olanları (Gantt, kuyruk, günlük) yeniden çizer
 function anCiz() {
-  $('zamanEtiketi').textContent = `t = ${yaz(durum.t)} ms`;
+  $('zamanEtiketi').textContent = `t = ${yaz(durum.canli ? Math.round(durum.t) : durum.t)} ms`;
   $('zamanKaydirici').value = durum.t;
   ganttCiz();
   kuyrukCiz();
   gunlukCiz();
-  if (durum.canli) surecListesiCiz();
+  surecListesiCiz();
+}
+
+// Canlı modda ilk uygulama açılmadan önce boş CPU ve boş kuyruk gösterilir
+function bosAnCiz() {
+  $('zamanEtiketi').textContent = `t = ${yaz(Math.round(durum.t))} ms`;
+  const heapMi = durum.yontem === 'oncelikli';
+  $('kuyrukBaslik').innerHTML = `Hazır kuyruğu <span class="soluk">${heapMi ? 'Öncelik kuyruğu (min-heap)' : 'Dairesel kuyruk'}</span>`;
+  $('siraSeridi').innerHTML = '<span class="sira-etiket">Sıra</span><span class="sira-bos">Kuyruk boş</span>';
+  $('kuyrukGorunum').innerHTML = `<div class="kuyruk-alan"><div class="cpu-kutu"><small>CPU</small><div class="jeton bos">boşta</div></div><span class="ok">◀</span>
+    <div class="bos-kuyruk">Soldan bir uygulamaya tıkla. Burada kuyruğa girdiğini göreceksin.</div></div>`;
+  $('gunluk').innerHTML = '<li class="gelecek"><span class="t">–</span><span>Henüz olay yok</span></li>';
+  $('gantt').innerHTML = '<div class="gantt-bos">İlk uygulama açılınca Gantt şeması burada çizilmeye başlar.</div>';
+  $('yontemAdi').textContent = '';
 }
 
 // ===== Özet kartları =====
@@ -412,6 +453,24 @@ function ganttCiz() {
   $('yontemAdi').textContent = r.yontem;
 }
 
+// ===== Sıra şeridi: kuyruktakiler, CPU'ya giriş sırasıyla numaralı =====
+function siraSeridiCiz(g, simdiki) {
+  const yeni = typeof sonEklenen !== 'undefined' ? sonEklenen() : null;
+  const sira = g ? g.kuyruk : [];
+  const calisan = simdiki && simdiki.tur === 'surec' ? surecBul(simdiki.pid) : null;
+  const cip = (pid, no) => {
+    const s = surecBul(pid);
+    const oncelik = durum.yontem === 'oncelikli' ? ` <small>öncelik ${oncelikBul(g, pid) ?? s.oncelik}</small>` : '';
+    return `<span class="sira-cip${pid === yeni ? ' yeni' : ''}" title="${kacis(s.ad)}"><i>${no}</i><span class="renk" style="background:${renk(pid)}"></span>${kacis(kisaAd(s.ad))}${oncelik}</span>`;
+  };
+  const cpuCip = calisan
+    ? `<span class="sira-cip cpu-cip${calisan.pid === yeni ? ' yeni' : ''}"><i>▶</i><span class="renk" style="background:${renk(calisan.pid)}"></span>${kacis(kisaAd(calisan.ad))}</span>`
+    : '';
+  const kuyruktakiler = sira.length ? sira.map((pid, i) => cip(pid, i + 1)).join('<span class="sira-ok">›</span>') : '<span class="sira-bos">Kuyruk boş</span>';
+  $('siraSeridi').innerHTML = `${cpuCip ? `<span class="sira-etiket">CPU'da</span>${cpuCip}<span class="sira-ayrac"></span>` : ''}<span class="sira-etiket">Sıra</span>${kuyruktakiler}`;
+}
+const oncelikBul = (g, pid) => g && g.yapi && g.yapi.agac ? g.yapi.agac.find(d => d.pid === pid)?.oncelik : null;
+
 // ===== Hazır kuyruğu =====
 function kuyrukCiz() {
   const r = durum.sonuc;
@@ -430,7 +489,7 @@ function kuyrukCiz() {
 
   // O andaki kuyruk: t'ye kadar çekilmiş son görüntü
   const g = r.goruntuler.filter(x => x.zaman <= t).pop();
-  $('kuyrukAn').textContent = `t = ${yaz(t)} ms anındaki durum`;
+  siraSeridiCiz(g, simdiki);
   const heapMi = durum.yontem === 'oncelikli';
   $('kuyrukBaslik').innerHTML = `Hazır kuyruğu <span class="soluk">${heapMi ? 'Öncelik kuyruğu (min-heap)' : 'Dairesel kuyruk'}</span>`;
 
@@ -438,7 +497,6 @@ function kuyrukCiz() {
     $('kuyrukGorunum').innerHTML = `<div class="kuyruk-alan">${cpu}<div class="bos-kuyruk">Henüz hiçbir uygulama gelmedi.</div></div>`;
     return;
   }
-  const sirada = g.kuyruk.map(pid => `<b>${kacis(kisaAd(surecBul(pid).ad))}</b>`).join(', ') || 'kimse yok';
 
   if (g.yapi.tur === 'dairesel') {
     const y = g.yapi;
@@ -460,7 +518,6 @@ function kuyrukCiz() {
       <div class="kuyruk-bilgi">
         <span>bas = <b>${y.bas}</b></span><span>son = <b>${y.son}</b></span>
         <span>boyut = <b>${g.kuyruk.length}</b></span><span>kapasite = <b>${y.kapasite}</b></span>
-        <span>Sıradakiler: ${sirada}</span>
         <code>son = (son + 1) % kapasite</code>
       </div>`;
     return;
@@ -497,7 +554,6 @@ function kuyrukCiz() {
     <div class="kuyruk-bilgi">
       <span>boyut = <b>${agac.length}</b></span>
       <span>Kökte en öncelikli: <b>${kacis(kisaAd(surecBul(agac[0].pid).ad))}</b></span>
-      <span>Sıradakiler: ${sirada}</span>
       <code>ebeveyn = (i − 1) / 2</code>
     </div>`;
 }
@@ -636,6 +692,7 @@ function temizle() {
   $('senaryoSec').value = '';
   $('senaryoKart').hidden = true;
   $('sonuclar').hidden = true;
+  $('anAlan').hidden = true;
   surecListesiCiz();
 }
 $('temizle').addEventListener('click', temizle);

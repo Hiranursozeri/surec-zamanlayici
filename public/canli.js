@@ -34,7 +34,7 @@ function uygulamalariCiz() {
     <button type="button" class="uygulama-dugme" data-uygulama="${i}" title="${kacis(u.ad)} şimdi açılsın">
       <span class="simge" aria-hidden="true">${u.simge}</span>
       <b>${kacis(u.ad.split(' – ')[0])}</b>
-      <small>${u.sure} ms · öncelik ${TURLER[u.tur].oncelik}</small>
+      <small>${u.sure} ms · Ö${TURLER[u.tur].oncelik}</small>
     </button>`).join('');
 }
 
@@ -48,12 +48,15 @@ function canliAc() {
   $('senaryoSec').value = '';
   $('senaryoKart').hidden = true;
   $('sonuclar').hidden = true;
-  $('canliKart').hidden = false;
+  $('anAlan').hidden = false;
+  $('canliPanel').hidden = false;
+  window.scrollTo({ top: 0 });
   $('canliDuraklat').disabled = true;
   $('canliDuraklat').textContent = '❚❚ Duraklat';
-  $('canliIpucu').textContent = 'Saat, ilk uygulamayı açtığında başlar. Soldan yöntemi değiştirirsen aynı an için yeniden hesaplanır.';
+  $('canliIpucu').textContent = 'Bir uygulamaya tıkla, tam o anda açılsın. Sağda hazır kuyruğuna nasıl girdiğini izle.';
   document.body.classList.add('canli-modu');
   saatYaz();
+  bosAnCiz();
   surecListesiCiz();
   hataGoster('');
 }
@@ -62,12 +65,13 @@ function canliAc() {
 function canliKapat() {
   saatDurdur();
   durum.canli = false;
-  $('canliKart').hidden = true;
+  $('canliPanel').hidden = true;
   document.body.classList.remove('canli-modu');
 }
 
 function canliBitir() {
   canliKapat();
+  if (!durum.sonuc) $('anAlan').hidden = true;
   if (durum.sonuc) {
     durum.t = zamanAraligi()[1];
     hepsiniCiz();
@@ -92,10 +96,17 @@ async function canliEkle({ ad, tur, sure, oncelik }) {
     sure,
     oncelik: oncelik ?? TURLER[tur].oncelik,
   });
+  canliSaat.sonPid = pid;
+  canliSaat.sonZaman = performance.now();
   surecListesiCiz();
-  $('canliIpucu').textContent = 'Karartılmış bloklar şu ana kadar açılan uygulamalara göre plandır. Yeni bir uygulama açınca plan değişebilir.';
+  $('canliIpucu').textContent = 'Yeni açılan uygulama sağdaki sırada parlar. Gantt’taki soluk bloklar plandır, yeni uygulama gelince değişebilir.';
   await calistir();
   if (!canliSaat.akiyor && durum.sonuc) saatBaslat();
+}
+
+// Son açılan uygulama 1,5 saniye boyunca sırada vurgulanır
+function sonEklenen() {
+  return durum.canli && canliSaat.sonPid && performance.now() - canliSaat.sonZaman < 1500 ? canliSaat.sonPid : null;
 }
 
 // ===== Saat =====
@@ -106,7 +117,7 @@ function saatYaz() {
 function saatBaslat() {
   canliSaat.akiyor = true;
   canliSaat.sonKare = null;
-  $('canliKart').classList.add('akiyor');
+  $('canliPanel').classList.add('akiyor');
   $('canliDuraklat').disabled = false;
   $('canliDuraklat').textContent = '❚❚ Duraklat';
   requestAnimationFrame(saatKaresi);
@@ -114,7 +125,7 @@ function saatBaslat() {
 
 function saatDurdur() {
   canliSaat.akiyor = false;
-  $('canliKart').classList.remove('akiyor');
+  $('canliPanel').classList.remove('akiyor');
   $('canliDuraklat').textContent = '▶ Devam et';
 }
 
@@ -125,6 +136,7 @@ function saatKaresi(zamanDamgasi) {
   }
   canliSaat.sonKare = zamanDamgasi;
   saatYaz();
+  if (!durum.sonuc) bosAnCiz();
   if (durum.sonuc) {
     $('zamanKaydirici').max = zamanAraligi()[1];
     anCiz();

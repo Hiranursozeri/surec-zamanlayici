@@ -31,6 +31,25 @@
   <div class="duzen">
     <!-- Sol panel: senaryo ve yöntem ayarları -->
     <aside class="panel">
+      <!-- Canlı mod: uygulamalar soldan açılır, sağda kuyruk hep görünür -->
+      <section class="canli-panel" id="canliPanel" hidden>
+        <div class="canli-ust">
+          <h2><span class="canli-isik"></span>Canlı mod</h2>
+          <span class="canli-saat" id="canliSaat">t = 0 ms</span>
+        </div>
+        <div class="canli-kontrol">
+          <select id="canliHiz" aria-label="Saat hızı">
+            <option value="15">Yavaş</option>
+            <option value="30" selected>Normal</option>
+            <option value="60">Hızlı</option>
+          </select>
+          <button class="dugme" id="canliDuraklat" type="button" disabled>❚❚ Duraklat</button>
+        </div>
+        <p class="canli-ipucu" id="canliIpucu">Bir uygulamaya tıkla, tam o anda açılsın. Sağda hazır kuyruğuna nasıl girdiğini izle.</p>
+        <div class="uygulamalar" id="uygulamalar"></div>
+        <p class="canli-not">Ö = öncelik (1 en önemli). Listede olmayan bir uygulamayı tablonun altındaki satırdan ekleyebilirsin.</p>
+        <button class="dugme birincil genis" id="canliBitir" type="button">■ Bitir ve sonuçları göster</button>
+      </section>
       <section id="senaryoKart" class="senaryo-kart" hidden>
         <span class="ust-etiket">Senaryo</span>
         <h3 id="senaryoAd"></h3>
@@ -69,26 +88,41 @@
     <main>
       <div class="hata" id="hata" role="alert" hidden></div>
 
-      <!-- Canlı mod: uygulamalar simülasyon akarken açılır -->
-      <section class="kart canli-kart" id="canliKart" hidden>
-        <div class="baslik">
-          <h2><span class="canli-isik"></span>Canlı mod <span class="soluk">Bir uygulamaya tıkla, tam o anda açılsın</span></h2>
-          <div class="canli-kontrol">
-            <span class="canli-saat" id="canliSaat">t = 0 ms</span>
-            <select id="canliHiz" aria-label="Saat hızı">
-              <option value="15">Yavaş</option>
-              <option value="30" selected>Normal</option>
-              <option value="60">Hızlı</option>
-            </select>
-            <button class="dugme" id="canliDuraklat" type="button" disabled>❚❚ Duraklat</button>
-            <button class="dugme birincil" id="canliBitir" type="button">■ Bitir ve sonuçları göster</button>
-          </div>
+      <!-- 1. Şu an: CPU, hazır kuyruğu ve olay günlüğü (her modda en üstte) -->
+      <div id="anAlan" hidden>
+        <div class="iki-sutun">
+          <section class="kart an-kart">
+            <div class="baslik">
+              <h2 id="kuyrukBaslik">Hazır kuyruğu</h2>
+              <div class="oynatici">
+                <button type="button" class="ikon" id="basaDon" title="Başa dön">|◀</button>
+                <button type="button" class="ikon" id="oncekiOlay" title="Önceki olay">◀</button>
+                <button type="button" class="ikon vurgulu" id="oynat" title="Oynat">▶</button>
+                <button type="button" class="ikon" id="sonrakiOlay" title="Sonraki olay">▶|</button>
+                <span class="zaman" id="zamanEtiketi">t = 0 ms</span>
+              </div>
+            </div>
+            <div class="sira-seridi" id="siraSeridi"></div>
+            <div id="kuyrukGorunum"></div>
+          </section>
+          <section class="kart">
+            <div class="baslik"><h2>Olay günlüğü</h2><span class="soluk" id="kuyrukAn">o ana kadar olanlar</span></div>
+            <ol class="gunluk" id="gunluk"></ol>
+          </section>
         </div>
-        <div class="uygulamalar" id="uygulamalar"></div>
-        <p class="canli-ipucu" id="canliIpucu">Saat, ilk uygulamayı açtığında başlar. Soldan yöntemi değiştirirsen aynı an için yeniden hesaplanır.</p>
-      </section>
 
-      <!-- 1. Süreçler ve sonuçları tek tabloda -->
+        <!-- 2. Gantt -->
+        <section class="kart">
+          <div class="baslik">
+            <h2>Gantt şeması <span class="soluk" id="yontemAdi"></span></h2>
+            <span class="soluk">Çubuğa tıkla, o ana git</span>
+          </div>
+          <div class="gantt" id="gantt"></div>
+          <input type="range" id="zamanKaydirici" min="0" max="100" value="0" aria-label="Simülasyon zamanı">
+        </section>
+      </div>
+
+      <!-- 3. Süreçler ve sonuçları tek tabloda -->
       <section class="kart">
         <div class="baslik">
           <h2>Süreçler ve sonuçları <span class="soluk" id="surecSayisi">0 / 20</span></h2>
@@ -101,12 +135,12 @@
           <table class="ana-tablo">
             <thead>
               <tr class="grup">
-                <th colspan="5">Girdi</th>
+                <th colspan="6">Girdi</th>
                 <th colspan="5" class="sonuc-grup">Sonuç (ms)</th>
                 <th></th>
               </tr>
               <tr>
-                <th>Uygulama</th><th>Tür</th><th class="sag">Varış</th><th class="sag">Süre</th><th class="sag">Öncelik</th>
+                <th>Uygulama</th><th>Durum</th><th>Tür</th><th class="sag">Varış</th><th class="sag">Süre</th><th class="sag">Öncelik</th>
                 <th class="sag sonuc-bas">İlk çalışma</th><th class="sag">Bitiş</th><th class="sag">Yanıt</th><th class="sag">Bekleme</th><th class="sag">Dönüş</th>
                 <th></th>
               </tr>
@@ -133,40 +167,9 @@
       </section>
 
       <div id="sonuclar" hidden>
-        <!-- 2. Özet -->
+        <!-- 4. Özet -->
         <section class="kartlar" id="kpiler"></section>
         <section class="kart icgoru" id="icgoruler"></section>
-
-        <!-- 3. Gantt -->
-        <section class="kart">
-          <div class="baslik">
-            <h2>Gantt şeması <span class="soluk" id="yontemAdi"></span></h2>
-            <div class="oynatici">
-              <button type="button" class="ikon" id="basaDon" title="Başa dön">|◀</button>
-              <button type="button" class="ikon" id="oncekiOlay" title="Önceki olay">◀</button>
-              <button type="button" class="ikon vurgulu" id="oynat" title="Oynat">▶</button>
-              <button type="button" class="ikon" id="sonrakiOlay" title="Sonraki olay">▶|</button>
-              <span class="zaman" id="zamanEtiketi">t = 0 ms</span>
-            </div>
-          </div>
-          <div class="gantt" id="gantt"></div>
-          <input type="range" id="zamanKaydirici" min="0" max="100" value="0" aria-label="Simülasyon zamanı">
-        </section>
-
-        <!-- 4. O anki durum -->
-        <div class="iki-sutun">
-          <section class="kart">
-            <div class="baslik">
-              <h2 id="kuyrukBaslik">Hazır kuyruğu</h2>
-              <span class="soluk" id="kuyrukAn"></span>
-            </div>
-            <div id="kuyrukGorunum"></div>
-          </section>
-          <section class="kart">
-            <div class="baslik"><h2>Olay günlüğü</h2><span class="soluk">o ana kadar olanlar</span></div>
-            <ol class="gunluk" id="gunluk"></ol>
-          </section>
-        </div>
 
         <!-- 5. Karşılaştırma -->
         <section class="kart" id="karsilastirmaKart">
